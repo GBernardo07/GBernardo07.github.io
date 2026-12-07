@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+<title>Calculadora de escore z</title>
+
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#f3f5f7; --surface:#ffffff; --ink:#1b2430; --muted:#5b6776;
+  --line:#d5dbe2; --accent:#1f5f8b; --accent-ink:#ffffff; --curve:#1f5f8b;
+  --fill:rgba(31,95,139,.22); --err:#a63232;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#12171d; --surface:#1b222b; --ink:#e8edf2; --muted:#9aa6b4;
+    --line:#2f3a47; --accent:#6fb3e0; --accent-ink:#0d1620; --curve:#6fb3e0;
+    --fill:rgba(111,179,224,.25); --err:#ff8a8a;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#12171d; --surface:#1b222b; --ink:#e8edf2; --muted:#9aa6b4;
+  --line:#2f3a47; --accent:#6fb3e0; --accent-ink:#0d1620; --curve:#6fb3e0;
+  --fill:rgba(111,179,224,.25); --err:#ff8a8a;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Trebuchet MS",sans-serif;line-height:1.55}
+main{max-width:640px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:2rem;line-height:1.15;margin:0 0 8px;font-weight:600}
+.lead{color:var(--muted);margin:0 0 28px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:22px}
+label{display:block;font-weight:600;margin-bottom:4px}
+.hint{display:block;font-weight:400;color:var(--muted);font-size:.875rem}
+.field{margin-bottom:18px}
+input{width:100%;font:inherit;font-size:1.125rem;padding:10px 12px;color:var(--ink);
+  background:var(--bg);border:1px solid var(--line);border-radius:6px}
+input:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+input[aria-invalid="true"]{border-color:var(--err)}
+.actions{display:flex;gap:10px;flex-wrap:wrap}
+button{font:inherit;font-weight:600;padding:10px 18px;border-radius:4px;cursor:pointer;
+  border:1px solid var(--accent)}
+.primary{background:var(--accent);color:var(--accent-ink)}
+.secondary{background:transparent;color:var(--accent)}
+#msg{color:var(--err);min-height:1.4em;margin:12px 0 0;font-size:.95rem}
+#result{margin-top:24px;display:none}
+.zvalue{font-size:3.5rem;line-height:1;font-weight:600;margin:0}
+.zlabel{color:var(--muted);margin:6px 0 16px}
+.interp{margin:0 0 16px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 16px}
+.stats div{border-top:1px solid var(--line);padding-top:8px}
+.stats dt{color:var(--muted);font-size:.875rem}
+.stats dd{margin:0;font-size:1.25rem;font-weight:600}
+.formula{overflow-x:auto;color:var(--muted);font-size:.95rem;margin:0 0 16px;
+  font-family:ui-monospace,Menlo,Consolas,monospace}
+svg{width:100%;height:auto;display:block}
+@media (prefers-reduced-motion:no-preference){button{transition:filter .15s}button:hover{filter:brightness(1.08)}}
+</style>
+</head>
+
+
+<body>
+<main>
+  <h1>Calculadora de escore z</h1>
+
+  <div class="panel">
+
+    <div class="field">
+      <label for="x">Pontuação (X)</label>
+      <input id="x" type="text" inputmode="decimal" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="mu">Média (μ)</label>
+      <input id="mu" type="text" inputmode="decimal" autocomplete="off">
+    </div>
+
+    <div class="field">
+      <label for="sd">Desvio padrão (σ)</label>
+      <input id="sd" type="text" inputmode="decimal" autocomplete="off">
+    </div>
+
+    <div class="actions">
+      <button class="primary" id="calc" type="button">Calcular escore z</button>
+      <button class="secondary" id="clear" type="button">Limpar</button>
+    </div>
+
+    <p id="msg" role="alert"></p>
+
+    <div id="result" aria-live="polite">
+      <p class="zvalue" id="z"></p>
+      <p class="zlabel">escore z</p>
+      <p class="interp" id="interp"></p>
+      <dl class="stats">
+        <div><dt>Percentil aproximado</dt><dd id="pct"></dd></div>
+        <div><dt>Área acima de X</dt><dd id="above"></dd></div>
+      </dl>
+      <svg id="chart" viewBox="0 0 600 220" role="img" aria-label="Curva normal padrão com a posição do escore z"></svg>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var $ = function(id){return document.getElementById(id)};
+
+  function parse(v){
+    v = String(v).trim().replace(/\s/g,'');
+    if(v==='') return NaN;
+    if(v.indexOf(',')>-1) v = v.replace(/\./g,'').replace(',','.');
+    return Number(v);
+  }
+  function fmt(n,d){
+    return n.toLocaleString('pt-BR',{minimumFractionDigits:d,maximumFractionDigits:d});
+  }
+  // Função de distribuição acumulada da normal padrão (aproximação de Abramowitz-Stegun)
+  function cdf(z){
+    var t = 1/(1+0.2316419*Math.abs(z));
+    var d = 0.3989423*Math.exp(-z*z/2);
+    var p = d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));
+    return z>0 ? 1-p : p;
+  }
+  function pdf(z){return Math.exp(-z*z/2)/Math.sqrt(2*Math.PI)}
+
+  function draw(z){
+    var W=600,H=220,L=30,R=570,B=185,T=20;
+    var xmin=-4,xmax=4,ymax=0.42;
+    var sx=function(v){return L+(v-xmin)/(xmax-xmin)*(R-L)};
+    var sy=function(v){return B-(v/ymax)*(B-T)};
+    var zc = Math.max(xmin,Math.min(xmax,z));
+    var line='',area='M'+sx(xmin)+','+B, i, v;
+    for(i=0;i<=160;i++){
+      v = xmin+(xmax-xmin)*i/160;
+      line += (i?'L':'M')+sx(v).toFixed(1)+','+sy(pdf(v)).toFixed(1);
+    }
+    var lo = Math.min(xmin,zc), steps=80;
+    for(i=0;i<=steps;i++){
+      v = xmin+(zc-xmin)*i/steps;
+      area += 'L'+sx(v).toFixed(1)+','+sy(pdf(v)).toFixed(1);
+    }
+    area += 'L'+sx(zc)+','+B+'Z';
+    var ticks='';
+    for(v=-3; v<=3; v++){
+      ticks += '<line x1="'+sx(v)+'" x2="'+sx(v)+'" y1="'+B+'" y2="'+(B+5)+'" stroke="var(--muted)"/>'+
+               '<text x="'+sx(v)+'" y="'+(B+20)+'" text-anchor="middle" font-size="13" fill="var(--muted)">'+v+'</text>';
+    }
+    var anchor = zc>2.5 ? 'end' : zc<-2.5 ? 'start' : 'middle';
+    $('chart').innerHTML =
+      '<path d="'+area+'" fill="var(--fill)"/>'+
+      '<path d="'+line+'" fill="none" stroke="var(--curve)" stroke-width="2.5"/>'+
+      '<line x1="'+L+'" x2="'+R+'" y1="'+B+'" y2="'+B+'" stroke="var(--muted)"/>'+
+      ticks+
+      '<line x1="'+sx(zc)+'" x2="'+sx(zc)+'" y1="'+sy(pdf(zc))+'" y2="'+B+'" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4"/>'+
+      '<circle cx="'+sx(zc)+'" cy="'+sy(pdf(zc))+'" r="5" fill="var(--ink)"/>';
+  }
+
+  function calc(){
+    var xs=$('x'), ms=$('mu'), ss=$('sd'), msg=$('msg');
+    [xs,ms,ss].forEach(function(e){e.removeAttribute('aria-invalid')});
+    msg.textContent=''; 
+    var x=parse(xs.value), mu=parse(ms.value), sd=parse(ss.value);
+    var bad=[];
+    if(!isFinite(x)) bad.push(xs);
+    if(!isFinite(mu)) bad.push(ms);
+    if(!isFinite(sd)) bad.push(ss);
+    if(bad.length){
+      bad.forEach(function(e){e.setAttribute('aria-invalid','true')});
+      msg.textContent='Preencha os campos com números válidos';
+      $('result').style.display='none'; bad[0].focus(); return;
+    }
+    if(sd<=0){
+      ss.setAttribute('aria-invalid','true');
+      msg.textContent='O desvio padrão precisa ser maior que zero.';
+      $('result').style.display='none'; ss.focus(); return;
+    }
+    var z=(x-mu)/sd, p=cdf(z);
+    $('z').textContent=fmt(z,2);
+    $('pct').textContent=fmt(p*100,2);
+    $('above').textContent=fmt((1-p)*100,2)+'%';
+    draw(z);
+    $('result').style.display='block';
+  }
+
+  $('calc').addEventListener('click',calc);
+  ['x','mu','sd'].forEach(function(id){
+    $(id).addEventListener('keydown',function(e){if(e.key==='Enter')calc()});
+  });
+  $('clear').addEventListener('click',function(){
+    ['x','mu','sd'].forEach(function(id){$(id).value='';$(id).removeAttribute('aria-invalid')});
+    $('msg').textContent='';$('result').style.display='none';$('x').focus();
+  });
+})();
+</script>
+</body>
+</html>

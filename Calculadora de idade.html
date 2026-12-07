@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Calculadora de idade</title>
+
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+
+<style>
+:root{
+  box-sizing:border-box;
+  padding-top:env(safe-area-inset-top,0px);
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#f3f5f7; --surface:#ffffff; --ink:#1b2430; --muted:#5b6776;
+  --line:#d5dbe2; --accent:#1f5f8b; --accent-ink:#ffffff; --curve:#1f5f8b;
+  --fill:rgba(31,95,139,.22); --err:#a63232;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    color-scheme:dark;
+    --bg:#12171d; --surface:#1b222b; --ink:#e8edf2; --muted:#9aa6b4;
+    --line:#2f3a47; --accent:#6fb3e0; --accent-ink:#0d1620; --curve:#6fb3e0;
+    --fill:rgba(111,179,224,.25); --err:#ff8a8a;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --bg:#12171d; --surface:#1b222b; --ink:#e8edf2; --muted:#9aa6b4;
+  --line:#2f3a47; --accent:#6fb3e0; --accent-ink:#0d1620; --curve:#6fb3e0;
+  --fill:rgba(111,179,224,.25); --err:#ff8a8a;
+}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Trebuchet MS",sans-serif;line-height:1.55}
+main{max-width:640px;margin:0 auto;padding:32px 20px 48px}
+h1{font-size:2rem;line-height:1.15;margin:0 0 8px;font-weight:600}
+.sub{color:var(--muted);margin:0 0 28px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:22px}
+label{display:block;font-weight:600;margin-bottom:4px}
+.field{margin-bottom:18px}
+.row{display:flex;gap:8px}
+input[type=date]{min-width:0;font:inherit;padding:10px 15px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink)}
+input[type=date]:focus-visible,button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button{font:inherit;font-weight:600;padding:10px 14px;border-radius:6px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+button.main{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);width:100%;margin-top:4px}
+.hint{font-size:.82rem;color:var(--muted);margin:6px 0 0}
+#out{margin-top:18px;border-radius:6px;padding:18px;background:var(--result);min-height:96px}
+#out .big{font-size:2rem;font-weight:700;line-height:1.2;letter-spacing:-.02em}
+#out .small{color:margin-top:6px;font-size:1rem}
+#out.error{color:var(--err);font-weight:600}
+.empty{color:var(--muted)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Calculadora de idade</h1>
+  <div class="card">
+    <div class="field">
+      <label for="nasc">Data de nascimento</label>
+      <input type="date" id="nasc">
+    </div>
+    <div class="field">
+      <label for="alvo">Idade na data de</label>
+      <div class="row">
+        <input type="date" id="alvo">
+        <button type="button" id="hoje">Hoje</button>
+      </div>
+    </div>
+    <button type="button" class="main" id="calc">Calcular idade</button>
+    <div id="out" aria-live="polite"></div>
+  </div>
+</main>
+<script>
+(function(){
+  var nasc=document.getElementById('nasc'), alvo=document.getElementById('alvo'), out=document.getElementById('out');
+
+  function hojeISO(){
+    var d=new Date();
+    return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+  }
+  function parse(s){
+    var p=s.split('-').map(Number);
+    return {y:p[0],m:p[1]-1,d:p[2]};
+  }
+  function utc(y,m,d){ return Date.UTC(y,m,d); }
+  function diasNoMes(y,m){ return new Date(Date.UTC(y,m+1,0)).getUTCDate(); }
+
+  // data de nascimento + n meses, ajustando para o último dia do mês quando o dia não existe
+  function somaMeses(b,n){
+    var total=b.y*12+b.m+n, y=Math.floor(total/12), m=total%12;
+    return {y:y,m:m,d:Math.min(b.d,diasNoMes(y,m))};
+  }
+
+  function calcular(){
+    if(!nasc.value){
+      out.className=''; out.innerHTML='<span class="empty">Informe a data de nascimento para ver o resultado.</span>'; return;
+    }
+    if(!alvo.value){ alvo.value=hojeISO(); }
+    var b=parse(nasc.value), t=parse(alvo.value);
+    if(utc(t.y,t.m,t.d)<utc(b.y,b.m,b.d)){
+      out.className='error'; out.textContent='A data alvo é anterior ao nascimento. Confira as datas.'; return;
+    }
+    var meses=(t.y-b.y)*12+(t.m-b.m);
+    var ancora=somaMeses(b,meses);
+    if(utc(ancora.y,ancora.m,ancora.d)>utc(t.y,t.m,t.d)){
+      meses--; ancora=somaMeses(b,meses);
+    }
+    var dias=Math.round((utc(t.y,t.m,t.d)-utc(ancora.y,ancora.m,ancora.d))/86400000);
+    var anos=Math.floor(meses/12), m=meses%12;
+
+    var partes=[];
+    partes.push(anos+(anos===1?' ano':' anos'));
+    partes.push(m+(m===1?' mês':' meses'));
+    var br=function(o){return String(o.d).padStart(2,'0')+'/'+String(o.m+1).padStart(2,'0')+'/'+o.y;};
+
+    out.className='';
+    out.innerHTML='<div class="big">'+partes.join(', ')+'</div>'+
+      '<div class="small">e '+dias+(dias===1?' dia':' dias');
+  }
+
+  alvo.value=hojeISO();
+  document.getElementById('hoje').addEventListener('click',function(){alvo.value=hojeISO();calcular();});
+  document.getElementById('calc').addEventListener('click',calcular);
+  nasc.addEventListener('input',calcular);
+  alvo.addEventListener('input',calcular);
+})();
+</script>
+</body>
+</html>
